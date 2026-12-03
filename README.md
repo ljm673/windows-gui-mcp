@@ -1,9 +1,11 @@
 # windows-gui-mcp
 
-[![CI](https://github.com/dcl632/windows-gui-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/dcl632/windows-gui-mcp/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/windows-gui-mcp.svg)](https://pypi.org/project/windows-gui-mcp/)
-[![Release](https://img.shields.io/github/v/release/dcl632/windows-gui-mcp)](https://github.com/dcl632/windows-gui-mcp/releases)
-[![License](https://img.shields.io/github/license/dcl632/windows-gui-mcp)](LICENSE)
+> Fork of [dcl632/windows-gui-mcp](https://github.com/dcl632/windows-gui-mcp) that adds an
+> optional native permission GUI (Win32 + NativeAOT). The package on PyPI is the upstream
+> build and does **not** include it.
+
+[![CI](https://github.com/ljm673/windows-gui-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/ljm673/windows-gui-mcp/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/ljm673/windows-gui-mcp)](https://github.com/ljm673/windows-gui-mcp/blob/main/LICENSE)
 
 Windows GUI Automation MCP server for AI coding agents.
 
@@ -13,11 +15,18 @@ agent workflows that need to inspect a live Windows UI, act on stable
 identifiers, verify every action, and turn successful sessions into reusable
 scripts.
 
-Install from PyPI:
+Install from this fork (source build, includes the GUI front end):
 
 ```powershell
-py -3.12 -m pip install "windows-gui-mcp[windows,ocr]"
+git clone https://github.com/ljm673/windows-gui-mcp
+cd windows-gui-mcp
+py -3.12 -m venv .venv
+.\.venv\Scripts\python -m pip install --upgrade pip
+.\.venv\Scripts\python -m pip install -e ".[dev,windows,ocr]"
+pwsh -File scripts\publish-gui.ps1   # builds src\windows_gui_mcp\bin\WindowsGuiMcp.exe
 ```
+
+The GUI needs the .NET 9 SDK; without it skip the last line and the server still works.
 
 Demo and project notes:
 
@@ -48,12 +57,25 @@ This project exposes a small MCP toolset that keeps the agent in a safer loop:
 
 ## Tooling model
 
+The Python server does the automation. The optional native GUI only decides *who may
+touch which window* and records what actually happened.
+
 ```text
 AI coding agent
       |
       | MCP stdio
       v
 windows_gui_mcp.server
+      |                  heartbeat / audit / authorization question
+      |                  (127.0.0.1, one JSON object per line)
+      +-----------------> WindowsGuiMcp.exe   [optional, Win32 + NativeAOT]
+      |                        |
+      |                        | writes the grants the user approved
+      |                        v
+      |                   policy.json
+      |                        |
+      |  read before each call |
+      +<-----------------------+
       |
       v
 tools/dispatch + trace recorder
@@ -68,6 +90,9 @@ Windows backend ladder
       +-- pywinauto win32    legacy fallback
       +-- pyautogui          image/coordinate last resort
 ```
+
+Without the GUI the server keeps working unchanged: an empty `policy.json` means nothing is
+pre-approved, and calls are still allowed with a warning unless `WGMCP_ENFORCE=1` is set.
 
 ## MCP tools
 
@@ -91,17 +116,20 @@ Windows backend ladder
 Python 3.12 or newer is required.
 
 macOS and Linux controller machines may ship an older system Python. If
-`python3 --version` is below 3.12, install Python 3.12 or newer before running
-`pip install windows-gui-mcp`. Live GUI automation still needs the MCP server to
-run on the Windows desktop session that owns the target UI.
+`python3 --version` is below 3.12, install Python 3.12 or newer before running the
+installer. Live GUI automation still needs the MCP server to run on the Windows
+desktop session that owns the target UI.
 
-For normal Windows agent use:
+For an upstream-only install (no GUI front end):
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python -m pip install --upgrade pip
 .\.venv\Scripts\python -m pip install "windows-gui-mcp[windows,ocr]"
 ```
+
+That pulls the package dcl632 publishes; it has no `gui/` folder and never asks for
+authorization. Use the source build above if you want the permission window.
 
 For local development from this repository:
 
