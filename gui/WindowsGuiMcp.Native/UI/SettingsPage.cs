@@ -21,7 +21,7 @@ internal sealed class SettingsPage
     private static string[] LanguageChoices =>
     [
         Strings.T("settings.lang.auto"),
-        "中文",
+        "简体中文",
         "English",
     ];
 
