@@ -68,6 +68,20 @@ all = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/windows_gui_mcp"]
 
+# The compiled permission GUI ships inside the wheel. It is a Windows-only extra: the MCP
+# server works without it, and the file is simply never launched on other platforms.
+# These paths are git-ignored, which is exactly why they have to be listed as artifacts —
+# hatch otherwise drops anything the VCS ignores. A build without the exe still succeeds
+# and simply produces a wheel without the GUI.
+artifacts = [
+  "src/windows_gui_mcp/bin/WindowsGuiMcp.exe",
+  "src/windows_gui_mcp/bin/lang/*.json",
+]
+
+# Tags the wheel `win_amd64` as soon as it carries the exe; a wheel without it stays
+# `py3-none-any`. See hatch_build.py.
+[tool.hatch.build.targets.wheel.hooks.custom]
+
 [tool.ruff]
 line-length = 110
 target-version = "py312"

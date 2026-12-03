@@ -28,9 +28,14 @@ class ElementSpec:
     nth: int = 0  # if multiple matches, pick this index
 
     def to_pywin_kwargs(self) -> dict:
+        """Kwargs accepted by BOTH pywinauto backends.
+
+        NOTE: pywinauto's UIA backend (0.6.x) has no ``auto_id`` condition —
+        ``IUIA.build_condition()`` only takes process/class_name/title/
+        control_type/content_only. Passing ``auto_id`` raises TypeError, so the
+        automation_id is applied client-side in ``_candidates()`` instead.
+        """
         kw: dict = {}
-        if self.automation_id:
-            kw["auto_id"] = self.automation_id
         if self.name:
             kw["title"] = self.name
         if self.control_type:
@@ -146,6 +151,14 @@ def dump_ui_tree(window_handle: int | None = None, max_depth: int = 6, prefer: s
     }
 
 
+def _auto_id(elem: Any) -> str | None:
+    """Read the UIA AutomationId of a pywinauto wrapper (None when absent)."""
+    try:
+        return getattr(elem.element_info, "automation_id", None) or None
+    except Exception:  # noqa: BLE001 - a wrapper without an automation id is normal
+        return None
+
+
 def _candidates(window: Any, spec: ElementSpec) -> list[Any]:
     """Yield matches in identifier-priority order."""
     if not spec.is_specified():
@@ -153,9 +166,11 @@ def _candidates(window: Any, spec: ElementSpec) -> list[Any]:
     kw = spec.to_pywin_kwargs()
     matches: list[Any] = []
     try:
-        matches = window.descendants(**kw)
+        matches = window.descendants(**kw) if kw else window.descendants()
     except Exception as e:  # noqa: BLE001
         log.debug("descendants(%s) failed: %s", kw, e)
+    if spec.automation_id:
+        matches = [m for m in matches if _auto_id(m) == spec.automation_id]
     return matches
 
 

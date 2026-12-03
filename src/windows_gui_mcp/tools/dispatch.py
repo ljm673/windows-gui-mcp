@@ -1,8 +1,8 @@
 """Thin dispatch layer — translates MCP arguments into core calls.
 
 Every dispatcher records to trace.* and, on any failure, attaches a
-freshly-dumped UI tree to help the LLM re-plan (matches the rule:
-'失敗時先重新 dump UI tree').
+freshly-dumped UI tree to help the LLM re-plan (dump the tree again after
+a failed lookup before guessing).
 """
 
 from __future__ import annotations
@@ -49,6 +49,13 @@ def _spec(model: ElementSpecModel | None) -> ElementSpec:
     )
 
 
+def _region(value: list[int] | None) -> tuple[int, int, int, int] | None:
+    """Schema accepts list[int] (JSON-safe); core expects a 4-tuple."""
+    if not value:
+        return None
+    return (int(value[0]), int(value[1]), int(value[2]), int(value[3]))
+
+
 def _attach_recovery(result: dict, window_handle: int | None) -> dict:
     """On failure, append a UI tree dump so the model can re-plan."""
     try:
@@ -68,6 +75,10 @@ def _wrap(tool: str, args: dict, fn):
         return result
     except Exception as e:  # noqa: BLE001
         out: dict = {"error": str(e), "type": type(e).__name__}
+        retry_ms = getattr(e, "retry_after_ms", None)
+        if retry_ms is not None:
+            out["retry_after_ms"] = retry_ms
+            out["retryable"] = True
         out = _attach_recovery(out, args.get("window_handle"))
         core_trace.record(tool, args, out, ok=False, note="exception")
         return out
@@ -155,7 +166,7 @@ def screenshot(args: ScreenshotArgs) -> dict:
         args.model_dump(),
         lambda: core_screenshot.screenshot(
             window_handle=args.window_handle,
-            region=args.region,
+            region=_region(args.region),
             save_path=args.save_path,
             return_base64=args.return_base64,
         ),
@@ -183,7 +194,7 @@ def verify_text_exists(args: VerifyTextExistsArgs) -> dict:
             args.text,
             source=args.source,
             window_handle=args.window_handle,
-            region=args.region,
+            region=_region(args.region),
             languages=args.languages,
         ),
     )
@@ -198,7 +209,7 @@ def fallback_click_by_image_or_ocr(args: FallbackClickArgs) -> dict:
             text=args.text,
             confidence=args.confidence,
             languages=args.languages,
-            region=args.region,
+            region=_region(args.region),
             double=args.double,
             button=args.button,
         ),

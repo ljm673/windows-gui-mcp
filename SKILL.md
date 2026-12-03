@@ -1,5 +1,5 @@
 ---
-name: windows-gui
+name: windows-gui-mcp
 description: Drive Windows desktop apps stably via the windows-gui MCP. Use this skill when the task requires interacting with a Windows desktop application through UI Automation, native dialogs, or other non-web GUI surfaces. The skill enforces UIA-first, verify-after-every-action, and OCR-only-as-last-resort behavior.
 ---
 

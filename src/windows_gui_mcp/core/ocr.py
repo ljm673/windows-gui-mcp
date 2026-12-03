@@ -44,21 +44,74 @@ class OCRMatch:
         }
 
 
+def _resolve_winocr_language(languages: list[str]) -> str | None:
+    """Pick a language the local Windows OCR engine actually supports.
+
+    Windows OCR ships per-language packs (e.g. a zh-CN machine often has only
+    'zh-Hans-CN'/'ja' installed). Requesting an unsupported tag makes winocr
+    raise, so fall back to any available recognizer language.
+    """
+    try:
+        from winrt.windows.globalization import Language  # type: ignore
+        from winrt.windows.media.ocr import OcrEngine  # type: ignore
+    except Exception:  # noqa: BLE001 - winrt is an optional extra; no engine then
+        return None
+    for lang in languages or []:
+        try:
+            if OcrEngine.is_language_supported(Language(lang)):
+                return lang
+        except Exception:  # noqa: BLE001, S112 - an unsupported tag is just not a candidate
+            continue
+    try:
+        available = [lang.language_tag for lang in OcrEngine.available_recognizer_languages]
+    except Exception:  # noqa: BLE001 - the recognizer list is best effort
+        return None
+    return available[0] if available else None
+
+
+def _run_awaitable_in_thread(factory: Any, timeout: float = 30.0) -> Any:
+    """Resolve an awaitable produced by `factory()` on a private event loop.
+
+    MCP tool handlers run synchronously inside the server's asyncio loop, so
+    creating and running another loop on this thread raises
+    ``RuntimeError: Cannot run the event loop while another loop is running``.
+    winrt's IAsyncOperation can only be awaited, hence the worker thread.
+    """
+    import threading
+
+    box: dict[str, Any] = {}
+
+    def worker() -> None:
+        try:
+            import asyncio
+
+            async def _await(awaitable: Any) -> Any:
+                return await awaitable
+
+            box["value"] = asyncio.run(_await(factory()))
+        except BaseException as e:  # noqa: BLE001
+            box["error"] = e
+
+    thread = threading.Thread(target=worker, name="winocr", daemon=True)
+    thread.start()
+    thread.join(timeout=timeout)
+    if "error" in box:
+        raise box["error"]
+    if "value" not in box:
+        raise TimeoutError("winocr timed out")
+    return box["value"]
+
+
 def _try_winocr(image: Any, languages: list[str]) -> list[OCRMatch] | None:
     try:
-        import asyncio
-
         import winocr  # type: ignore
     except Exception:
         return None
+    lang = _resolve_winocr_language(languages)
+    if lang is None:
+        return None
     try:
-        loop = asyncio.new_event_loop()
-        try:
-            result = loop.run_until_complete(
-                winocr.recognize_pil(image, languages[0] if languages else "en-US")
-            )
-        finally:
-            loop.close()
+        result = _run_awaitable_in_thread(lambda: winocr.recognize_pil(image, lang))
         out: list[OCRMatch] = []
         for line in getattr(result, "lines", []):
             for word in getattr(line, "words", []):

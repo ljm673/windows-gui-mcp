@@ -3,14 +3,50 @@
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 from ..utils.backend import get_backend
+from ..utils.errors import UserBusy
 from ..utils.retry import with_retries
+from . import userpresence
 from .element import ElementSpec, describe_element, find_element
 from .verify import VerifyPlan, verify
 
 log = logging.getLogger("windows_gui_mcp.input")
+
+
+def user_idle_threshold() -> float:
+    """Seconds the user must be quiet before we touch the machine."""
+    env = os.environ.get("WGMCP_USER_IDLE_MS")
+    if env:
+        return float(env) / 1000.0
+    return float(userpresence.settings_value("user_idle_ms", 800)) / 1000.0
+
+
+def user_busy_wait() -> float:
+    """How long we are willing to wait for the user to stop."""
+    env = os.environ.get("WGMCP_USER_BUSY_WAIT_MS")
+    if env:
+        return float(env) / 1000.0
+    return float(userpresence.settings_value("user_busy_wait_ms", 1500)) / 1000.0
+
+
+def guard_user_activity(action: str) -> None:
+    """Refuse to inject input while a human is driving. Raise :class:`UserBusy`."""
+    userpresence.start()
+    threshold = user_idle_threshold()
+    if not userpresence.is_user_busy(threshold):
+        return
+    wait = user_busy_wait()
+    log.info("user is using the machine; waiting up to %.1fs before %s", wait, action)
+    if userpresence.wait_until_idle(threshold, wait):
+        return
+    raise UserBusy(
+        f"The user is using the mouse or keyboard; {action} was skipped. "
+        "Wait for them to stop and retry.",
+        retry_after_ms=int(max(wait, 0.5) * 1000),
+    )
 
 
 def click_element(
@@ -24,6 +60,7 @@ def click_element(
     """Click an element identified semantically (auto_id/name/control_type)."""
     elem = find_element(spec, window_handle=window_handle, timeout=timeout)
     pre = describe_element(elem)
+    guard_user_activity("clicking")  # read-only work above; only now would we steal input
 
     def _do() -> None:
         try:
@@ -36,6 +73,8 @@ def click_element(
                 elem.double_click()
             else:
                 elem.click()
+        finally:
+            userpresence.note_self_input()
 
     with_retries(_do, attempts=3)
 
@@ -85,7 +124,9 @@ def type_text(
             bm = get_backend()
             bm.pyautogui.typewrite(text, interval=0.01)
 
+    guard_user_activity("typing text")
     with_retries(_send, attempts=2)
+    userpresence.note_self_input()
 
     expected = verify_value_contains if verify_value_contains is not None else text
     plan = VerifyPlan(expect_text_in_value=expected if target is not None else None, timeout=4.0)
@@ -101,6 +142,7 @@ def type_text(
 
 def hotkey(keys: str, window_handle: int | None = None) -> dict:
     """Send a key chord. `keys` accepts pywinauto syntax: '^s', '%{F4}', '+{TAB}'."""
+    guard_user_activity("sending a keyboard chord")
     bm = get_backend()
     desktop = bm.desktop()
     win = desktop.window(handle=window_handle) if window_handle else None
@@ -109,6 +151,7 @@ def hotkey(keys: str, window_handle: int | None = None) -> dict:
         with_retries(lambda: win.type_keys(keys, set_foreground=False, with_spaces=True))
     else:
         bm.pyautogui.hotkey(*_translate_chord(keys))
+    userpresence.note_self_input()
     return {"action": "hotkey", "keys": keys, "verify": {"ok": True, "evidence": {"sent": keys}}}
 
 

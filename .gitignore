@@ -29,3 +29,15 @@ env/
 *.trace.json
 trace_*.json
 replay_*.py
+
+# .NET / C# build output — always produced by a build, never versioned
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+*.pdb
+*.exe
+*.dll
+*.lib
+*.exp

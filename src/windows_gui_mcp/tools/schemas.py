@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
+
+# NOTE: kept as list[int] (not tuple) on purpose — pydantic 2 renders
+# tuple[int, int, int, int] as {"prefixItems": [...]} with no "items", and
+# strict MCP clients (VS Code) reject array schemas that lack "items".
+Region = Annotated[
+    list[int],
+    Field(
+        min_length=4,
+        max_length=4,
+        description="[left, top, right, bottom] absolute screen coordinates",
+    ),
+]
 
 
 class ElementSpecModel(BaseModel):
@@ -64,7 +76,7 @@ class HotkeyArgs(BaseModel):
 
 class ScreenshotArgs(BaseModel):
     window_handle: int | None = None
-    region: tuple[int, int, int, int] | None = None
+    region: Region | None = None
     save_path: str | None = None
     return_base64: bool = False
 
@@ -80,7 +92,7 @@ class VerifyTextExistsArgs(BaseModel):
     text: str
     source: Literal["ui_tree", "ocr"] = "ui_tree"
     window_handle: int | None = None
-    region: tuple[int, int, int, int] | None = None
+    region: Region | None = None
     languages: list[str] | None = None
 
 
@@ -89,7 +101,7 @@ class FallbackClickArgs(BaseModel):
     text: str | None = None
     confidence: float = 0.85
     languages: list[str] | None = None
-    region: tuple[int, int, int, int] | None = None
+    region: Region | None = None
     double: bool = False
     button: Literal["left", "right", "middle"] = "left"
 

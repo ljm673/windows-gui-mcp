@@ -68,6 +68,10 @@ def fallback_click_by_image_or_ocr(
 
 
 def _click_xy(x: int, y: int, button: str = "left", double: bool = False) -> None:
+    from . import userpresence
+    from .input import guard_user_activity  # local import avoids a cycle
+
+    guard_user_activity("clicking by coordinates")
     bm = get_backend()
     pag = bm.pyautogui
     pag.moveTo(x, y, duration=0.05)
@@ -75,3 +79,4 @@ def _click_xy(x: int, y: int, button: str = "left", double: bool = False) -> Non
         pag.doubleClick(x=x, y=y, button=button)
     else:
         pag.click(x=x, y=y, button=button)
+    userpresence.note_self_input()

@@ -94,9 +94,14 @@ def _match_window(title_regex: str, prefer: str) -> Any:
 
 def focus_window(title_regex: str, prefer: str = "uia") -> dict:
     """Bring a matching window to foreground. Returns the focused window's metadata."""
+    from . import userpresence
+    from .input import guard_user_activity  # local import avoids a cycle
+
     bm = get_backend()
     win = _match_window(title_regex, prefer)
+    guard_user_activity("changing focus")
     with_retries(lambda: win.set_focus())
+    userpresence.note_self_input()
     handle = int(win.handle)
     title = win.window_text() or ""
     bm.state.last_focused_handle = handle
